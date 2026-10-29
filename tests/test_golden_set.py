@@ -48,7 +48,7 @@ def test_questions_are_unique(questions):
 
 def test_expected_sections_exist_in_the_chunked_knowledge_base(questions):
     # Fails when a heading is renamed: update the golden set together with the heading.
-    processed = Settings(_env_file=None).processed_data_dir / "about_saeem.md"
-    sections = {chunk.section for chunk in chunk_file(processed, "structural")}
+    pdf = Settings(_env_file=None).raw_data_dir / "about_saeem.pdf"
+    sections = {chunk.section for chunk in chunk_file(pdf, "structural")}
     missing = {s for q in questions for s in q["expected_sections"]} - sections
     assert not missing, f"golden set refers to unknown sections: {missing}"

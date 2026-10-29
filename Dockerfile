@@ -13,7 +13,7 @@ RUN uv sync --locked --no-dev --no-install-project
 
 COPY src ./src
 COPY prompts ./prompts
-COPY data/processed ./data/processed
+COPY data/raw ./data/raw
 COPY frontend ./frontend
 RUN uv sync --locked --no-dev
 

@@ -6,12 +6,14 @@ Golden set: 58 questions, 45 with expected sections.
 
 | Config | hit@1 | hit@3 | hit@5 | MRR | Misses (rank > 5) |
 |---|---|---|---|---|---|
-| structural · bge-small · raw | 80% | 100% | 100% | 0.885 | - |
-| structural · bge-small · rewrite | 87% | 100% | 100% | 0.926 | - |
-| fixed 100/20 · bge-small · raw | 78% | 93% | 100% | 0.864 | - |
-| fixed 100/20 · bge-small · rewrite | 71% | 91% | 98% | 0.818 | Tell me about his leaderboard project |
-| structural · bge-base · raw | 64% | 91% | 100% | 0.782 | - |
-| structural · bge-base · rewrite | 73% | 91% | 100% | 0.827 | - |
+| structural ≤60 words · nomic-v1.5 (US) · rewrite | 91% | 98% | 100% | 0.943 | - |
+| structural ≤60 words · nomic-v1.5 (US) · raw | 82% | 89% | 96% | 0.871 | Saeem ne kahan se parhai ki?; Who is he? |
+| structural ≤300 words · nomic-v1.5 (US) · rewrite | 87% | 93% | 98% | 0.900 | Does Saeem know Kubernetes? |
+| fixed 100/20 · nomic-v1.5 (US) · rewrite | 64% | 84% | 98% | 0.756 | Does Saeem know Kubernetes? |
+| structural ≤60 words · nomic-v1.5-Q (US) · rewrite | 84% | 96% | 100% | 0.895 | - |
+| structural ≤300 words · jina-v2-base (DE) · rewrite | 84% | 96% | 98% | 0.903 | Tell me about his leaderboard project |
+| structural ≤300 words · arctic-s (US) · rewrite | 67% | 91% | 98% | 0.790 | How did Saeem find the memory leaks? |
+| structural ≤300 words · bge-small (previous, CN) · rewrite | 87% | 100% | 100% | 0.926 | - |
 
 ## Answers (gemini-3.5-flash-lite, structural, bge-small, rewrite, k=3)
 

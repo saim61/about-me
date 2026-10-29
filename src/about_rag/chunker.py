@@ -1,13 +1,12 @@
-"""Split extracted markdown into chunks for embedding and retrieval.
+"""Split documents into chunks for embedding and retrieval.
 
-Two strategies, kept side by side so they can be compared in Phase 7:
+PDFs are read straight into markdown-like text by `extractor.py`; no intermediate file
+is written. Two strategies are kept side by side so they can be compared in evaluation:
 
-- v1 `chunk_by_headings`: structural. One chunk per markdown section, heading included.
-- v2 `chunk_fixed_size`: a sliding window of N "tokens" with overlap, ignoring structure.
-
-Tokens here are whitespace-separated words, a from-scratch stand-in. Real tokenizers
-split text into subwords (one English word is ~1.3 tokens), and the embedding model's
-own tokenizer will replace this once that model is chosen in Phase 3.
+- `chunk_by_headings`: structural. One chunk per section, heading included. A section
+  longer than `max_words` is split at paragraph boundaries, each part keeping the
+  heading, so a resume with long sections or no detectable headings still chunks well.
+- `chunk_fixed_size`: a sliding window of N words with overlap, ignoring structure.
 
 Inspect the output with: uv run python -m about_rag.chunker [--strategy fixed]
 """
@@ -19,9 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from about_rag.config import get_settings
+from about_rag.extractor import extract_markdown
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 TOKEN = re.compile(r"\S+")
+MAX_WORDS = 60
+ORDERED_LIST_LIMIT = 4
+NUMBERED = re.compile(r"^\d{1,2}[.)]\s")
 
 
 @dataclass(frozen=True)
@@ -38,34 +41,95 @@ class Chunk:
         return len(TOKEN.findall(self.text))
 
 
-def chunk_by_headings(text: str, source: str) -> list[Chunk]:
-    """v1: one chunk per section, from a heading up to the next heading.
+def source_files() -> list[Path]:
+    """The PDFs that make up the knowledge base."""
+    return sorted(get_settings().raw_data_dir.glob("*.pdf"))
+
+
+def _units(body: str) -> list[str]:
+    """Paragraphs, except that a numbered list and its lead-in line form one unit.
+
+    A numbered list is an order ("1. latest job ... 5. first job"); split in half, neither
+    half can answer "what came first?".
+    """
+    units: list[str] = []
+    for paragraph in (p.strip() for p in body.split("\n\n")):
+        if not paragraph:
+            continue
+        previous = units[-1].split("\n\n")[-1] if units else ""
+        if NUMBERED.match(paragraph) and (NUMBERED.match(previous) or previous.endswith(":")):
+            units[-1] += "\n\n" + paragraph
+        else:
+            units.append(paragraph)
+    return units
+
+
+def _split_body(body: str, max_words: int) -> list[str]:
+    """Group units into parts of at most `max_words`.
+
+    A numbered list may exceed the limit (up to ORDERED_LIST_LIMIT times it) to stay whole;
+    any other unit that is too long is cut by words.
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    count = 0
+    for unit in _units(body):
+        words = TOKEN.findall(unit)
+        if len(words) > max_words:
+            if current:
+                parts.append("\n\n".join(current))
+                current, count = [], 0
+            if "\n\n" in unit and len(words) <= ORDERED_LIST_LIMIT * max_words:
+                parts.append(unit)
+            else:
+                parts.extend(
+                    " ".join(words[i : i + max_words]) for i in range(0, len(words), max_words)
+                )
+            continue
+        paragraph = unit
+        if current and count + len(words) > max_words:
+            # A lead-in like "His jobs, most recent first:" belongs with what follows it.
+            carried = [current.pop()] if current[-1].endswith(":") else []
+            if current:
+                parts.append("\n\n".join(current))
+            current = carried
+            count = sum(len(TOKEN.findall(p)) for p in carried)
+        current.append(paragraph)
+        count += len(words)
+    if current:
+        parts.append("\n\n".join(current))
+    return parts
+
+
+def chunk_by_headings(text: str, source: str, max_words: int = MAX_WORDS) -> list[Chunk]:
+    """One chunk per section, from a heading up to the next heading.
 
     The heading stays inside the chunk so its words are embedded too. Sections with a
-    heading but no body are dropped, as is whitespace before the first heading. Any
-    heading level counts as a boundary, because docling flattens levels anyway.
+    heading but no body are dropped. Any heading level counts as a boundary.
     """
     headings = list(HEADING.finditer(text))
 
-    sections: list[tuple[str | None, str]] = []
+    sections: list[tuple[str | None, str, str]] = []
     preamble = text[: headings[0].start()] if headings else text
     if preamble.strip():
-        sections.append((None, preamble.strip()))
+        sections.append((None, "", preamble.strip()))
 
     for i, match in enumerate(headings):
         end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
         body = text[match.end() : end].strip()
         if body:
-            sections.append((match.group(2), text[match.start() : end].strip()))
+            sections.append((match.group(2), match.group(0).strip(), body))
 
-    return [
-        Chunk(text=chunk_text, source=source, index=i, section=title)
-        for i, (title, chunk_text) in enumerate(sections)
-    ]
+    chunks: list[Chunk] = []
+    for title, heading_line, body in sections:
+        for part in _split_body(body, max_words):
+            chunk_text = f"{heading_line}\n\n{part}" if heading_line else part
+            chunks.append(Chunk(chunk_text, source, len(chunks), title))
+    return chunks
 
 
 def chunk_fixed_size(text: str, source: str, size: int = 100, overlap: int = 20) -> list[Chunk]:
-    """v2: windows of `size` tokens; each window repeats the last `overlap` tokens.
+    """Windows of `size` words; each window repeats the last `overlap` words.
 
     Chunks are sliced from the original text, so line breaks and markdown survive.
     """
@@ -88,32 +152,33 @@ def chunk_fixed_size(text: str, source: str, size: int = 100, overlap: int = 20)
 
 
 def chunk_file(path: Path, strategy: str = "structural", **options: int) -> list[Chunk]:
-    text = path.read_text(encoding="utf-8")
+    """Extract a PDF and chunk it with the given strategy."""
+    text = extract_markdown(path)
     if strategy == "structural":
-        return chunk_by_headings(text, source=path.name)
+        return chunk_by_headings(text, source=path.name, **options)
     if strategy == "fixed":
         return chunk_fixed_size(text, source=path.name, **options)
     raise ValueError(f"unknown strategy: {strategy}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Print the chunks of every processed file.")
+    parser = argparse.ArgumentParser(description="Print the chunks of every PDF in data/raw.")
     parser.add_argument("--strategy", choices=["structural", "fixed"], default="structural")
-    parser.add_argument("--size", type=int, default=100, help="fixed: tokens per chunk")
-    parser.add_argument("--overlap", type=int, default=20, help="fixed: tokens shared")
+    parser.add_argument("--size", type=int, default=100, help="fixed: words per chunk")
+    parser.add_argument("--overlap", type=int, default=20, help="fixed: words shared")
     args = parser.parse_args()
     options = {"size": args.size, "overlap": args.overlap} if args.strategy == "fixed" else {}
 
-    for path in sorted(get_settings().processed_data_dir.glob("*.md")):
+    for path in source_files():
         chunks = chunk_file(path, args.strategy, **options)
         for chunk in chunks:
-            print(f"\n===== #{chunk.index} | {chunk.section} | {chunk.token_count} tokens =====")
+            print(f"\n===== #{chunk.index} | {chunk.section} | {chunk.token_count} words =====")
             print(chunk.text)
 
         counts = [c.token_count for c in chunks]
         print(f"\n----- {path.name}: {len(chunks)} chunks ({args.strategy}) -----")
         print(
-            f"tokens per chunk: min {min(counts)}, median {statistics.median(counts)}, "
+            f"words per chunk: min {min(counts)}, median {statistics.median(counts)}, "
             f"max {max(counts)}"
         )
 

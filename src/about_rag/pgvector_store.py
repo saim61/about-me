@@ -56,6 +56,15 @@ class PgVectorStore:
     def _create_schema(self, table: str) -> None:
         self.conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         register_vector(self.conn)
+        existing = self.conn.execute(
+            "SELECT atttypmod FROM pg_attribute "
+            "WHERE attrelid = to_regclass(%s) AND attname = 'embedding'",
+            [table],
+        ).fetchone()
+        if existing and existing[0] != self.dim:
+            # A different embedding model: its vectors can't be compared with the new
+            # ones, and they are derived data that `ingest` rebuilds.
+            self.conn.execute(sql.SQL("DROP TABLE {}").format(self.table))
         self.conn.execute(
             sql.SQL("""
                 CREATE TABLE IF NOT EXISTS {table} (

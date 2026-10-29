@@ -74,26 +74,26 @@ questions:
   - question: "What is Hookline?"
     category: direct
     expect: answer
-    expected_sections: ["Hookline - Webhook Delivery Service (Python)"]
+    expected_sections: ["Hookline — Webhook Delivery Service (Python)"]
     must_include: ["webhook"]
   - question: "Tell me about his leaderboard project"
     category: direct
     expect: answer
-    expected_sections: ["Podium - Real-Time Leaderboard System (Go)"]
+    expected_sections: ["Podium — Real-Time Leaderboard System (Go)"]
     must_include: ["Podium"]
   - question: "Has Saeem built any data engineering projects?"
     category: direct
     expect: answer
     expected_sections:
-      - "fxflow - Foreign Exchange Rates ETL Pipeline (Python)"
-      - "Olist Analytics Platform - E-Commerce Data Warehouse (Python)"
+      - "fxflow — Foreign Exchange Rates ETL Pipeline (Python)"
+      - "Olist Analytics Platform — E-Commerce Data Warehouse (Python)"
       - "What Saeem Is Learning and Where His Career Is Heading"
       - "Saeem's Personal Projects and Open Source Work"
   - question: "Which open-source contribution has Saeem made?"
     category: direct
     expect: answer
     expected_sections:
-      - "imagehash - Open-Source Contribution"
+      - "imagehash — Open-Source Contribution"
       - "Saeem's Personal Projects and Open Source Work"
     # "imagehash" alone also matches his Code Graphers work, which isn't open source
     must_include: ["ColorHash"]

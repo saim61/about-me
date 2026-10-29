@@ -1,6 +1,6 @@
 """Question in, most relevant chunks out: the "R" in RAG.
 
-Offline half: chunk every processed file, embed the chunks, store them. `build_retriever`
+Offline half: extract and chunk every PDF, embed the chunks, store them. `build_retriever`
 does it in memory on every start; with Postgres it happens once in `about_rag.ingest`
 and `pg_retriever` only connects.
 Online half (`Retriever.retrieve`): embed the question with the same model, return the
@@ -16,7 +16,7 @@ from typing import Protocol
 
 import numpy as np
 
-from about_rag.chunker import chunk_file
+from about_rag.chunker import chunk_file, source_files
 from about_rag.config import get_settings
 from about_rag.embedder import Embedder, get_embedder
 from about_rag.pgvector_store import PgVectorStore
@@ -40,13 +40,13 @@ class Retriever:
         return self.store.search(self.embedder.embed_query(question), k)
 
 
-def build_retriever(strategy: str = "structural", embedder: Embedder | None = None) -> Retriever:
-    """Chunk and embed every file in data/processed into a fresh in-memory store."""
+def build_retriever(
+    strategy: str = "structural", embedder: Embedder | None = None, **chunk_options: int
+) -> Retriever:
+    """Extract, chunk, and embed every PDF in data/raw into a fresh in-memory store."""
     embedder = embedder or get_embedder()
     chunks = [
-        chunk
-        for path in sorted(get_settings().processed_data_dir.glob("*.md"))
-        for chunk in chunk_file(path, strategy)
+        chunk for path in source_files() for chunk in chunk_file(path, strategy, **chunk_options)
     ]
     store = InMemoryStore(embedder.dim)
     store.add(chunks, embedder.embed_passages([chunk.text for chunk in chunks]))

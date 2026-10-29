@@ -99,6 +99,16 @@ def test_changing_the_model_re_embeds_everything(store):
     assert content_hash("alpha", "model-a") != content_hash("alpha", "model-b")
 
 
+def test_table_is_rebuilt_when_the_vector_size_changes(store, conn):
+    store.sync_source("doc.md", make_chunks("alpha"), FakeEmbedder())
+    resized = PgVectorStore(conn, 4, "test_chunks")
+    assert len(resized) == 0
+    embedder = FakeEmbedder()
+    embedder.embed_passages = lambda texts: np.ones((len(texts), 4), dtype=np.float32)
+    resized.sync_source("doc.md", make_chunks("alpha"), embedder)
+    assert len(resized) == 1
+
+
 def test_sync_only_touches_its_own_source(store):
     store.sync_source("a.md", make_chunks("alpha"), FakeEmbedder())
     store.sync_source("b.md", make_chunks("beta"), FakeEmbedder())
@@ -141,8 +151,8 @@ def test_real_golden_set_ranks_match_the_in_memory_retriever(conn):
     embedder = memory.embedder
     pg_store = fresh_store(conn, embedder.dim, "test_chunks_real")
     try:
-        processed = Settings(_env_file=None).processed_data_dir / "about_saeem.md"
-        pg_store.sync_source(processed.name, chunk_file(processed), embedder)
+        pdf = Settings(_env_file=None).raw_data_dir / "about_saeem.pdf"
+        pg_store.sync_source(pdf.name, chunk_file(pdf), embedder)
         pg = Retriever(embedder, pg_store)
 
         golden = yaml.safe_load((PROJECT_ROOT / "eval" / "golden_set.yaml").read_text("utf-8"))

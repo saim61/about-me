@@ -11,8 +11,9 @@ setting was chosen by measuring it.
 
 ## What makes it interesting
 
-- **Real-world ingestion.** The knowledge base is a PDF. A layout-aware model (docling)
-  turns it back into structured markdown before anything else happens.
+- **Straight from PDF.** The knowledge base is a PDF, read directly at startup with no
+  intermediate files: headings are recognised by font size, so new resumes need no
+  manual conversion.
 - **Built by hand first.** Cosine similarity, top-k search, chunking, the rate limiter,
   and the evaluation metrics are written from scratch before reaching for a library.
 - **Measured, not guessed.** A golden set of questions (typos, pronouns, Roman Urdu,
@@ -27,9 +28,9 @@ setting was chosen by measuring it.
 
 ```
 Once, offline
-  data/about_saeem.md ──► PDF ──► docling ──► markdown ──► one chunk per section
+  data/raw/*.pdf ──► pdfplumber (headings by font size) ──► sections of ≤ 60 words
                                                                │
-                                          bge-small-en-v1.5 (ONNX, 384 dims)
+                                       nomic-embed-text-v1.5 (ONNX, 768 dims)
                                                                │
                                                      vectors in memory or pgvector
 
@@ -54,21 +55,28 @@ Retrieval on the golden set (`uv run python eval/run_eval.py`):
 
 | Setup | Right chunk first | In top 3 | MRR |
 |---|---|---|---|
-| **Sections + bge-small + query rewriting** (chosen) | 87% | 100% | 0.926 |
-| Sections + bge-small | 80% | 100% | 0.885 |
-| Fixed 100-word chunks + bge-small | 78% | 93% | 0.864 |
-| Sections + bge-base (3× larger) + rewriting | 73% | 91% | 0.827 |
+| **Sections ≤ 60 words + nomic-v1.5 + query rewriting** (chosen) | 91% | 98% | 0.943 |
+| Sections ≤ 60 words + nomic-v1.5, raw question | 82% | 89% | 0.871 |
+| Whole sections (≤ 300 words) + nomic-v1.5 + rewriting | 87% | 93% | 0.900 |
+| Fixed 100-word windows + nomic-v1.5 + rewriting | 64% | 84% | 0.756 |
+| Sections + jina-v2-base (Germany) + rewriting | 84% | 96% | 0.903 |
+| Sections + snowflake-arctic-s (US) + rewriting | 67% | 91% | 0.790 |
+| Sections + bge-small (previous model) + rewriting | 87% | 100% | 0.926 |
 
 Answers (`--answers`, 58 questions): 45/45 answered correctly, 11/11 refusals,
 2/2 small talk, every LLM answer judged grounded, and spot-checked by hand.
 
 What the numbers decided:
 
-- **Structural chunking** beat fixed-size windows on every metric, and rewriting made
-  fixed-size chunks worse.
+- **Embedding model:** Nomic's `nomic-embed-text-v1.5` (US, Apache-2.0) was the best of
+  seven open-source models from the US and Europe, and beat the previous model.
+- **Chunk size depends on the model:** with nomic, sections split into parts of at most
+  60 words (each keeping its heading) beat whole sections; numbered lists stay whole
+  because their order is the information.
+- **Structural chunking** beat fixed-size windows on every metric.
 - **Query rewriting** fixed pronouns, typos, and name variants.
-- **The larger embedding model was worse** on this data, and three times heavier.
-- **k = 3** was enough: k = 5 found nothing new.
+- **Bigger is not automatically better:** larger models (mxbai-large, arctic-m) scored
+  lower on this data than smaller ones.
 - Questions about order ("and before that?") and summaries needed **summary sections**
   (a career timeline, a projects overview), not a different model.
 
@@ -107,14 +115,15 @@ In CI they always run against a pgvector service.
 
 ## Updating the knowledge base
 
+The pipeline reads every PDF in `data/raw/`. Saeem's own PDF is written in
+`data/about_saeem.md` and rendered with a small script; any other PDF can be dropped in.
+
 ```bash
 # 1. edit data/about_saeem.md, then render the PDF
 uv run --group tools python scripts/make_pdf.py
-# 2. extract it with docling (offline, pinned, never part of the app's dependencies)
-uvx --from docling==2.139.0 docling data/raw/about_saeem.pdf --to md --no-ocr --output data/processed
-# 3. sync Postgres: only changed sections are re-embedded
+# 2. sync Postgres: only changed sections are re-embedded
 uv run python -m about_rag.ingest
-# 4. check nothing got worse
+# 3. check nothing got worse
 uv run python eval/run_eval.py --answers
 ```
 
@@ -122,8 +131,9 @@ uv run python eval/run_eval.py --answers
 
 ```
 src/about_rag/
-  chunker.py         markdown -> chunks (structural, or fixed-size for comparison)
-  embedder.py        text -> vectors (fastembed, bge-small-en-v1.5)
+  extractor.py       PDF -> markdown-like text in memory (pdfplumber, headings by font size)
+  chunker.py         text -> chunks (structural ≤ 60 words, or fixed-size for comparison)
+  embedder.py        text -> vectors (fastembed, nomic-embed-text-v1.5)
   similarity.py      cosine similarity and top-k, written by hand with NumPy
   store.py           in-memory vector store
   pgvector_store.py  Postgres store with content-hash sync (idempotent ingestion)
@@ -136,13 +146,14 @@ src/about_rag/
 frontend/            one-page chat UI and the "How it works" page, no framework
 eval/                golden set, evaluation runner, latest results
 prompts/             the system prompt, where the boundaries live
-data/                knowledge base: source markdown, PDF, extracted markdown
+data/                knowledge base: raw/ (the PDFs) and the markdown Saeem's PDF is written in
 ```
 
 ## Tech stack
 
-Python 3.12, uv, FastAPI, docling, fastembed (ONNX Runtime), NumPy, PostgreSQL +
-pgvector, Google Gemini (`gemini-3.5-flash-lite`), Docker, GitHub Actions, pytest, ruff.
+Python 3.12, uv, FastAPI, pdfplumber, fastembed (ONNX Runtime) with Nomic's
+`nomic-embed-text-v1.5` (Apache-2.0), NumPy, PostgreSQL + pgvector, Google Gemini
+(`gemini-3.5-flash-lite`), Docker, GitHub Actions, pytest, ruff.
 
 ## Privacy and boundaries
 

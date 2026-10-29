@@ -1,14 +1,14 @@
-"""Offline ingestion: data/processed/*.md -> chunks -> embeddings -> Postgres.
+"""Offline ingestion: data/raw/*.pdf -> chunks -> embeddings -> Postgres.
 
-Idempotent: running it twice changes nothing the second time, and after editing the
-knowledge base only the changed sections are re-embedded (see PgVectorStore.sync_source).
+Idempotent: running it twice changes nothing the second time, and after editing a PDF
+only the changed sections are re-embedded (see PgVectorStore.sync_source).
 
 Run with: docker compose up -d && uv run python -m about_rag.ingest [--strategy fixed]
 """
 
 import argparse
 
-from about_rag.chunker import chunk_file
+from about_rag.chunker import chunk_file, source_files
 from about_rag.config import get_settings
 from about_rag.embedder import get_embedder
 from about_rag.pgvector_store import PassageEmbedder, PgVectorStore, SyncStats
@@ -17,8 +17,8 @@ from about_rag.pgvector_store import PassageEmbedder, PgVectorStore, SyncStats
 def ingest(
     store: PgVectorStore, embedder: PassageEmbedder, strategy: str = "structural"
 ) -> tuple[dict[str, SyncStats], int]:
-    """Sync every processed file into `store`. Returns per-file stats and rows pruned."""
-    paths = sorted(get_settings().processed_data_dir.glob("*.md"))
+    """Sync every PDF into `store`. Returns per-file stats and rows pruned."""
+    paths = source_files()
     stats = {
         path.name: store.sync_source(path.name, chunk_file(path, strategy), embedder)
         for path in paths
@@ -28,7 +28,7 @@ def ingest(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Embed processed files into Postgres.")
+    parser = argparse.ArgumentParser(description="Embed the PDFs in data/raw into Postgres.")
     parser.add_argument("--strategy", choices=["structural", "fixed"], default="structural")
     args = parser.parse_args()
 

@@ -94,15 +94,43 @@ class Config:
     strategy: str
     model: str
     rewrite: bool
+    max_words: int | None = None
 
 
+NOMIC = "nomic-ai/nomic-embed-text-v1.5"
 CONFIGS = [
-    Config("structural · bge-small · raw", "structural", "BAAI/bge-small-en-v1.5", False),
-    Config("structural · bge-small · rewrite", "structural", "BAAI/bge-small-en-v1.5", True),
-    Config("fixed 100/20 · bge-small · raw", "fixed", "BAAI/bge-small-en-v1.5", False),
-    Config("fixed 100/20 · bge-small · rewrite", "fixed", "BAAI/bge-small-en-v1.5", True),
-    Config("structural · bge-base · raw", "structural", "BAAI/bge-base-en-v1.5", False),
-    Config("structural · bge-base · rewrite", "structural", "BAAI/bge-base-en-v1.5", True),
+    Config("structural ≤60 words · nomic-v1.5 (US) · rewrite", "structural", NOMIC, True, 60),
+    Config("structural ≤60 words · nomic-v1.5 (US) · raw", "structural", NOMIC, False, 60),
+    Config("structural ≤300 words · nomic-v1.5 (US) · rewrite", "structural", NOMIC, True, 300),
+    Config("fixed 100/20 · nomic-v1.5 (US) · rewrite", "fixed", NOMIC, True),
+    Config(
+        "structural ≤60 words · nomic-v1.5-Q (US) · rewrite",
+        "structural",
+        "nomic-ai/nomic-embed-text-v1.5-Q",
+        True,
+        60,
+    ),
+    Config(
+        "structural ≤300 words · jina-v2-base (DE) · rewrite",
+        "structural",
+        "jinaai/jina-embeddings-v2-base-en",
+        True,
+        300,
+    ),
+    Config(
+        "structural ≤300 words · arctic-s (US) · rewrite",
+        "structural",
+        "snowflake/snowflake-arctic-embed-s",
+        True,
+        300,
+    ),
+    Config(
+        "structural ≤300 words · bge-small (previous, CN) · rewrite",
+        "structural",
+        "BAAI/bge-small-en-v1.5",
+        True,
+        300,
+    ),
 ]
 
 
@@ -111,21 +139,23 @@ class Evaluator:
         settings = get_settings()
         self.questions = questions
         self.settings = settings
-        self.document = Document.from_file(settings.processed_data_dir / "about_saeem.md")
+        self.document = Document.from_file(settings.raw_data_dir / "about_saeem.pdf")
         self.pacer = Pacer(SECONDS_BETWEEN_CALLS)
         self.rewrites = Cache("rewrites")
         self.answers = Cache("answers")
         self.verdicts = Cache("verdicts")
         self.generator = Generator(make_client(), None, load_system_prompt(), settings)
         self._embedders: dict[str, Embedder] = {}
-        self._retrievers: dict[tuple[str, str], Retriever] = {}
+        self._retrievers: dict[tuple[str, str, int | None], Retriever] = {}
 
-    def retriever(self, strategy: str, model: str) -> Retriever:
-        if (strategy, model) not in self._retrievers:
+    def retriever(self, strategy: str, model: str, max_words: int | None = None) -> Retriever:
+        key = (strategy, model, max_words)
+        if key not in self._retrievers:
             if model not in self._embedders:
                 self._embedders[model] = Embedder(model)
-            self._retrievers[strategy, model] = build_retriever(strategy, self._embedders[model])
-        return self._retrievers[strategy, model]
+            options = {"max_words": max_words} if max_words else {}
+            self._retrievers[key] = build_retriever(strategy, self._embedders[model], **options)
+        return self._retrievers[key]
 
     def rewrite(self, question: str) -> str:
         def call() -> str:
@@ -135,7 +165,7 @@ class Evaluator:
         return self.rewrites.get_or_call(Cache.key(self.settings.rewrite_model, question), call)
 
     def retrieval(self, config: Config) -> dict[str, int | None]:
-        retriever = self.retriever(config.strategy, config.model)
+        retriever = self.retriever(config.strategy, config.model, config.max_words)
         ranks = {}
         for q in self.questions:
             if q.expect != "answer":

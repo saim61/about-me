@@ -21,9 +21,9 @@
       <h2>Once, before anyone asks</h2>
       <ol class="steps">
         <li><span class="n">1</span><div><strong>Write it down</strong><span class="d">Everything about Saeem lives in one document, rendered to PDF, because real RAG systems start from PDFs.</span></div></li>
-        <li><span class="n">2</span><div><strong>Extract</strong><span class="d">docling, a layout-aware model, turns the PDF back into markdown with its headings intact.</span></div></li>
-        <li><span class="n">3</span><div><strong>Chunk</strong><span class="d">One chunk per section, so every chunk is one complete idea.</span></div></li>
-        <li><span class="n">4</span><div><strong>Embed</strong><span class="d">A small local model (bge-small-en-v1.5, ONNX) turns each chunk into 384 numbers that capture its meaning.</span></div></li>
+        <li><span class="n">2</span><div><strong>Extract</strong><span class="d">The PDF is read directly, in memory: lines in a larger font become headings, bullets and paragraphs are rebuilt. No intermediate files.</span></div></li>
+        <li><span class="n">3</span><div><strong>Chunk</strong><span class="d">Each section becomes chunks of at most 60 words, every one keeping its section heading.</span></div></li>
+        <li><span class="n">4</span><div><strong>Embed</strong><span class="d">An open-source local model (Nomic's nomic-embed-text-v1.5, ONNX) turns each chunk into 768 numbers that capture its meaning.</span></div></li>
         <li><span class="n">5</span><div><strong>Store</strong><span class="d">Vectors live in memory, or in Postgres with pgvector, synced by content hash so only changed sections are re-embedded.</span></div></li>
       </ol>
     </section>
@@ -41,8 +41,8 @@
     <section>
       <h2>Measured, not guessed</h2>
       <div class="stats">
-        <div class="stat"><b>100%</b><span>questions with the right chunk in the top 3</span></div>
-        <div class="stat"><b>0.93</b><span>mean reciprocal rank</span></div>
+        <div class="stat"><b>98%</b><span>questions with the right chunk in the top 3</span></div>
+        <div class="stat"><b>0.94</b><span>mean reciprocal rank</span></div>
         <div class="stat"><b>58 / 58</b><span>golden-set questions answered or declined correctly</span></div>
       </div>
       <p>Every setting was chosen by running a 58-question golden set, including typos, pronouns, Roman Urdu, off-limits questions, and prompt injections.</p>
@@ -50,10 +50,10 @@
         <table>
           <thead><tr><th>Setup</th><th>Right chunk first</th><th>In top 3</th><th>MRR</th></tr></thead>
           <tbody>
-            <tr class="best"><td>Sections + small model + rewriting ✅</td><td>87%</td><td>100%</td><td>0.926</td></tr>
-            <tr><td>Sections + small model</td><td>80%</td><td>100%</td><td>0.885</td></tr>
-            <tr><td>Fixed 100-word chunks + small model</td><td>78%</td><td>93%</td><td>0.864</td></tr>
-            <tr><td>Sections + 3× larger model + rewriting</td><td>73%</td><td>91%</td><td>0.827</td></tr>
+            <tr class="best"><td>Sections ≤ 60 words + nomic + rewriting ✅</td><td>91%</td><td>98%</td><td>0.943</td></tr>
+            <tr><td>Sections ≤ 60 words + nomic, raw question</td><td>82%</td><td>89%</td><td>0.871</td></tr>
+            <tr><td>Whole sections + nomic + rewriting</td><td>87%</td><td>93%</td><td>0.900</td></tr>
+            <tr><td>Fixed 100-word windows + nomic + rewriting</td><td>64%</td><td>84%</td><td>0.756</td></tr>
           </tbody>
         </table>
       </div>
@@ -62,7 +62,8 @@
     <section>
       <h2>Things that surprised me</h2>
       <ul class="lessons">
-        <li><strong>The bigger embedding model lost.</strong> A model three times the size ranked the right chunk first far less often. Measuring beat assuming.</li>
+        <li><strong>Bigger models lost.</strong> Seven open-source embedding models were compared; larger ones ranked the right chunk first less often than smaller ones. Measuring beat assuming.</li>
+        <li><strong>Chunk size depends on the model.</strong> The chosen model did best with 60-word chunks, but a numbered list cut in half lost its meaning ("what was his first job?"), so numbered lists stay whole.</li>
         <li><strong>"skils" became skiing.</strong> The tokenizer split the typo into <code>ski</code> + <code>##ls</code>, and retrieval returned the hobbies section. Rewriting the question first fixed it.</li>
         <li><strong>"And before that?" got the wrong job.</strong> The right section wasn't retrieved, so the model guessed an order. A single career-timeline section fixed every ordering question.</li>
         <li><strong>The AI judge passed a wrong answer.</strong> An LLM grading answers approved one that only sounded right. Reading answers by hand still matters.</li>
@@ -71,7 +72,7 @@
 
     <section>
       <h2>Built with</h2>
-      <p>Python, FastAPI, docling, fastembed (ONNX), NumPy, Postgres + pgvector, and Google Gemini. Cosine similarity, chunking, rate limiting, and the evaluation were written by hand first. <a href="https://github.com/saim61/about-me">Read the code →</a></p>
+      <p>Python, FastAPI, pdfplumber, fastembed (ONNX) with nomic-embed-text-v1.5, NumPy, Postgres + pgvector, and Google Gemini. Cosine similarity, chunking, rate limiting, and the evaluation were written by hand first. <a href="https://github.com/saim61/about-me">Read the code →</a></p>
     </section>
 
     <footer>Built by Saeem Mehmood Sadiq as a hands-on way to learn RAG.</footer>

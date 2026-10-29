@@ -27,7 +27,7 @@ def results(*chunks: Chunk) -> list[SearchResult]:
 
 
 def document() -> Document:
-    return Document(TEXT, section_spans(TEXT, "doc.md"))
+    return Document(TEXT, section_spans(TEXT))
 
 
 def test_overlap_of_spans():
@@ -37,7 +37,7 @@ def test_overlap_of_spans():
 
 
 def test_section_spans_cover_each_section():
-    spans = section_spans(TEXT, "doc.md")
+    spans = section_spans(TEXT)
     assert list(spans) == ["Saeem's Hobbies", "Saeem's A Levels"]
     start, end = spans["Saeem's A Levels"]
     assert TEXT[start:end].startswith("## Saeem's A Levels")

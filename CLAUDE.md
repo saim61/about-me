@@ -66,20 +66,21 @@ PDFs; it does not read the markdown authoring file directly (see section 7).
 - **Python 3.12** (pinned in `.python-version`), managed with **uv** (`uv sync`,
   `uv run ...`). `uv.lock` is committed; CI runs `uv sync --locked`.
 - **Dependency groups:**
-  - main dependencies: what the app needs at runtime (`pydantic-settings`, `pypdf`,
-    `fastembed`, `numpy`, `psycopg[binary]`, `pgvector`, `google-genai`).
+  - main dependencies: what the app needs at runtime (`pydantic-settings`, `pdfplumber`,
+    `fastembed`, `numpy`, `psycopg[binary]`, `pgvector`, `google-genai`, `fastapi`,
+    `uvicorn`).
   - `dev`: `pytest`, `ruff`, `pyyaml` (installed by default with `uv sync`).
   - `tools`: one-off data-prep tools that must not ship with the app (`markdown`,
     `xhtml2pdf`). Run with `uv run --group tools ...`.
-- **Heavy ML libraries** (e.g. docling, which pulls in PyTorch) stay out of the runtime
-  app. They run as an offline ingestion step, and their output is committed.
+- **No PyTorch at runtime.** PDFs are read directly by `extractor.py` (pdfplumber; headings
+  by font size); no intermediate markdown files. Embeddings run on ONNX via fastembed.
 - **src layout:** application code lives in `src/about_rag/`, tests in `tests/`,
   one-off scripts in `scripts/`.
 - **Build backend:** hatchling with `packages = ["src/about_rag"]`.
 - **Lint/format:** ruff (line length 100; rules E, F, I, B, UP, SIM).
 - **Tests:** pytest. Every new module gets a matching `tests/test_<module>.py`. Test
-  PDFs are built with `pypdf.PdfWriter` in `tmp_path`, or use the committed
-  `data/raw/about_saeem.pdf`.
+  PDFs are the committed `data/raw/about_saeem.pdf` and small fixtures in
+  `tests/fixtures/` (rendered once with `scripts/make_pdf.render`).
   - `@pytest.mark.model` tests run the real embedding model; `@pytest.mark.db` tests need
     Postgres (`docker compose up -d`) and are skipped locally without it, but required
     in CI (CI starts the same pgvector image as a service). Fast loop:
@@ -124,8 +125,6 @@ about-me/
 │   ├── about_saeem.md           # authoring file: where Saeem writes everything down
 │   ├── raw/
 │   │   └── about_saeem.pdf      # dataset (public, committed), rendered from the .md
-│   ├── processed/
-│   │   └── about_saeem.md       # docling output: what the chunker reads
 │   └── private/                 # gitignored: local-only sources (e.g. resume)
 ├── prompts/system_prompt.md     # rules + boundaries, sent with every request
 ├── scripts/
@@ -133,13 +132,13 @@ about-me/
 ├── src/about_rag/
 │   ├── __init__.py
 │   ├── config.py                # settings
-│   ├── loader.py                # PDF -> Document (pypdf, per-page text)
-│   ├── chunker.py               # markdown -> Chunk list (structural / fixed-size)
-│   ├── embedder.py              # text -> vectors (fastembed, bge-small-en-v1.5, 384 dims)
+│   ├── extractor.py             # PDF -> markdown-like text in memory (pdfplumber, font sizes)
+│   ├── chunker.py               # text -> chunks (structural <= 60 words / fixed-size)
+│   ├── embedder.py              # text -> vectors (fastembed, nomic-embed-text-v1.5, 768 dims)
 │   ├── similarity.py            # hand-written cosine similarity + top-k (NumPy)
 │   ├── store.py                 # VectorStore protocol + in-memory store (NumPy)
 │   ├── pgvector_store.py        # Postgres store: cosine search, content-hash sync
-│   ├── ingest.py                # CLI: processed md -> chunks -> embeddings -> Postgres
+│   ├── ingest.py                # CLI: PDFs -> chunks -> embeddings -> Postgres
 │   ├── retriever.py             # question -> top-k chunks; CLI (--store memory|pg)
 │   ├── generator.py             # rewrite -> retrieve -> Gemini answer (streamed); chat CLI
 │   ├── evaluation.py            # hit@k, MRR, chunk-to-section matching by text span
@@ -148,7 +147,7 @@ about-me/
 │   └── api.py                   # FastAPI: POST /ask (NDJSON stream), GET /health
 ├── tests/
 │   ├── test_config.py
-│   ├── test_loader.py
+│   ├── test_extractor.py        # uses tests/fixtures/*.pdf
 │   ├── test_chunker.py
 │   ├── test_similarity.py
 │   ├── test_store.py
@@ -198,7 +197,9 @@ about-me/
 | 6 | API, guardrails, rate limiting | ✅ Code done (FastAPI NDJSON stream, regex pre-checks, per-IP + global limiter; scripted safety run all declined, burst → 429) |
 | 7 | Evaluation and tuning | ✅ Done (`eval/run_eval.py`, 49-question golden set, `eval/results.md`: structural + bge-small + rewrite + k=3 → hit@3 100%, MRR 0.940; answers 49/49) |
 | 8 | Frontend and deployment | 🟡 In progress (frontend with "How I found this", follow-ups, How it works page; Dockerfile + `docker compose up`; README; knowledge base expanded with Saeem's stories, golden set 58/58. Left: deploy to Hugging Face Spaces) |
-| 9 | Optional advanced topics | Planned |
+| 8b | Upgrade: PDF-only extraction, US/EU embedding model | ✅ Done (pdfplumber extractor, no `data/processed`; nomic-embed-text-v1.5 chosen from 7 US/EU models; structural ≤60 words, numbered lists kept whole → hit@1 91%, MRR 0.943; answers 58/58) |
+| 9 | "Ask about friends": second URL, 10+ resumes, training only (not deployed) | ⏭️ Next |
+| 10 | Optional advanced topics | Planned |
 
 ### What Phase 1a showed
 
@@ -222,13 +223,10 @@ directly; that is the motivation for Phase 1b.
 
 ## 7. Knowledge base and dataset rules
 
-- **Flow:** edit `data/about_saeem.md` → run
+- **Flow:** edit `data/about_saeem.md` (Saeem's authoring source) → run
   `uv run --group tools python scripts/make_pdf.py` → commit the regenerated
-  `data/raw/about_saeem.pdf`. The pipeline only reads `data/raw/`.
-- **docling extraction (offline, pinned):**
-  `uvx --from docling==2.139.0 docling data/raw/about_saeem.pdf --to md --no-ocr --output data/processed`
-  runs docling in an isolated env (like `go run tool@version`), so torch never enters
-  `uv.lock`. First run downloads layout models to the Hugging Face cache.
+  `data/raw/about_saeem.pdf`. The pipeline reads only the PDFs in `data/raw/`, directly,
+  with no intermediate files (any other PDF can be dropped in).
 - **Third person, always.** Write "Saeem completed...", never "I completed...". Chunks
   without the name retrieve poorly, and the system prompt makes the bot speak in third
   person.
@@ -269,6 +267,35 @@ directly; that is the motivation for Phase 1b.
 ---
 
 ## 9. Next up
+
+### Phase 9 — "Ask about friends" (training only, pushed but never deployed)
+
+Saeem's plan: a second URL/endpoint (e.g. `/friends`) over 10+ resumes, answering only
+general resume information (education, work, skills, projects), no personal details
+such as hobbies. Only "Ask about Saeem" gets deployed. Design notes: per-person metadata
+on chunks (source file / person) with retrieval filtered to the person asked about; the
+content hash keeps re-ingestion cheap as resumes change; resumes come in varied layouts,
+so the extractor's font-size headings plus the chunker's no-heading fallback matter.
+
+### Upgrade 8b results (2026-10-29)
+
+- Extraction: `extractor.py` reads PDFs with pdfplumber; headings = lines ≥ 1.1× the most
+  common font size; bullets and numbered items become list items. Replaced docling +
+  `data/processed/` and the pypdf `loader.py` (deleted).
+- Embedding model: Saeem asked for no Chinese models. Seven US/EU models were compared
+  (arctic-xs/s/m, granite-small-r2, jina-v2-small/base, mxbai-large, nomic-v1.5 and its
+  quantized version). Winner: `nomic-ai/nomic-embed-text-v1.5` (Nomic AI, US,
+  Apache-2.0, 768 dims, needs `search_query:` / `search_document:` prefixes). Vectors are
+  normalized in `embedder.py`.
+- Chunking: structural, but sections split into ≤ 60-word parts (heading repeated);
+  a numbered list and its lead-in line stay whole (splitting the career timeline broke
+  "what was his first job?"). 59 chunks.
+- Results: hit@1 91%, hit@3 98%, MRR 0.943 (previous bge-small: 87% / 100% / 0.926);
+  answers 58/58.
+- Cost: container RAM ~1.03 GiB (was ~460 MiB); embedding batch size 4 keeps it there
+  (one big batch reached ~2 GiB). Image ~2.5 GB.
+- Content hash kept: it skips re-embedding unchanged chunks, prevents duplicates, and
+  forces re-embedding when the model changes (it includes the model name).
 
 ### Phase 8 — Frontend and deployment
 
@@ -349,14 +376,14 @@ reports conflict on whether free accounts can still create Docker Spaces.
 ### Made
 
 - **LLM provider: Google Gemini** (free tier, generous usage for a portfolio demo).
-- **Dataset format: PDFs** in `data/raw/`, to simulate real-world ingestion.
+- **Dataset format: PDFs** in `data/raw/`, read directly with no intermediate files.
+- **Embedding model: `nomic-ai/nomic-embed-text-v1.5`** (US, open source; no Chinese
+  models, per Saeem), chosen by evaluation.
+- **Extractor: pdfplumber** (MIT, light, no PyTorch); `about_saeem.md` stays as Saeem's
+  authoring source for his PDF only.
 
 ### Still open
 
-- Embedding model: the current default is `BAAI/bge-small-en-v1.5` via fastembed
-  (local, ONNX, 384 dims, 512-token limit, model cached in gitignored `.cache/models`).
-  Confirm or replace it with Phase 7 evaluation; Gemini's embedding API and bge's
-  optional query prefix are candidates to compare.
 - Hosting: Hugging Face Spaces vs. Render (+ Neon/Supabase for pgvector), see section 5
   of the plan. An in-memory store is a valid production choice for ~20–30 chunks.
 - Repo license (MIT suggested).

@@ -10,7 +10,6 @@
 .pytest_cache
 .ruff_cache
 data/private
-data/raw
 data/about_saeem.md
 eval
 tests

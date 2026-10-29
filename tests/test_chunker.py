@@ -3,7 +3,7 @@ import pytest
 from about_rag.chunker import TOKEN, Chunk, chunk_by_headings, chunk_file, chunk_fixed_size
 from about_rag.config import Settings
 
-PROCESSED_MD = Settings(_env_file=None).processed_data_dir / "about_saeem.md"
+PDF = Settings(_env_file=None).raw_data_dir / "about_saeem.pdf"
 
 SAMPLE = """## Saeem's A Levels
 
@@ -58,6 +58,42 @@ def test_structural_on_empty_text_returns_nothing():
     assert chunk_by_headings("  \n ", source="doc.md") == []
 
 
+def test_long_section_splits_at_paragraphs_and_keeps_its_heading():
+    text = f"## Saeem's Projects\n\n{words(4)}\n\n{words(4)}\n\n{words(4)}"
+    chunks = chunk_by_headings(text, source="doc.md", max_words=8)
+    assert [c.text for c in chunks] == [
+        f"## Saeem's Projects\n\n{words(4)}\n\n{words(4)}",
+        f"## Saeem's Projects\n\n{words(4)}",
+    ]
+    assert {c.section for c in chunks} == {"Saeem's Projects"}
+    assert [c.index for c in chunks] == [0, 1]
+
+
+def test_lead_in_line_stays_with_the_list_it_introduces():
+    body = f"{words(3)}\n\nHis jobs, most recent first:\n\n1. Acme\n\n2. Initech"
+    chunks = chunk_by_headings(f"## Jobs\n\n{body}", source="doc.md", max_words=9)
+    assert chunks[1].text == "## Jobs\n\nHis jobs, most recent first:\n\n1. Acme\n\n2. Initech"
+
+
+def test_numbered_list_stays_whole_even_above_the_limit():
+    items = "\n\n".join(f"{i}. {words(4)}" for i in range(1, 6))
+    chunks = chunk_by_headings(f"## Jobs\n\nIn order:\n\n{items}", source="doc.md", max_words=10)
+    assert len(chunks) == 1
+    assert chunks[0].text.endswith(f"5. {words(4)}")
+
+
+def test_paragraph_longer_than_the_limit_is_cut_by_words():
+    chunks = chunk_by_headings(f"## Bio\n\n{words(25)}", source="doc.md", max_words=10)
+    assert [c.token_count for c in chunks] == [12, 12, 7]
+    assert all(c.text.startswith("## Bio") for c in chunks)
+
+
+def test_text_without_headings_falls_back_to_paragraph_chunks():
+    chunks = chunk_by_headings(f"{words(6)}\n\n{words(6)}", source="doc.md", max_words=8)
+    assert len(chunks) == 2
+    assert all(c.section is None for c in chunks)
+
+
 def test_fixed_chunks_never_exceed_size():
     chunks = chunk_fixed_size(words(250), source="doc.md", size=100, overlap=20)
     assert all(c.token_count <= 100 for c in chunks)
@@ -102,8 +138,8 @@ def test_fixed_on_empty_text_returns_nothing():
     assert chunk_fixed_size("", source="doc.md") == []
 
 
-def test_real_file_structural_chunks_are_non_empty_sections():
-    chunks = chunk_file(PROCESSED_MD, "structural")
+def test_real_pdf_structural_chunks_are_non_empty_sections():
+    chunks = chunk_file(PDF, "structural")
     assert len(chunks) > 10
     assert all(c.text.startswith("## ") and c.section for c in chunks)
     assert all(c.token_count > 5 for c in chunks)
@@ -111,4 +147,4 @@ def test_real_file_structural_chunks_are_non_empty_sections():
 
 def test_chunk_file_rejects_unknown_strategy():
     with pytest.raises(ValueError, match="unknown strategy"):
-        chunk_file(PROCESSED_MD, "semantic")
+        chunk_file(PDF, "semantic")

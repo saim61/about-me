@@ -1,8 +1,8 @@
 """Retrieval metrics over the golden set: rank of the first relevant chunk, hit@k, MRR.
 
-A retrieved chunk counts as relevant when its text overlaps an expected section of the
-processed document. Matching by text position instead of by section title lets
-fixed-size chunks, which have no title, be scored the same way as structural ones.
+A structural chunk is relevant when its section is expected. A fixed-size chunk has no
+section, so it is relevant when its text overlaps an expected section of the extracted
+document; that lets both strategies be scored the same way.
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,8 @@ from pathlib import Path
 
 import yaml
 
-from about_rag.chunker import Chunk, chunk_by_headings
+from about_rag.chunker import HEADING, Chunk
+from about_rag.extractor import extract_markdown
 from about_rag.store import SearchResult
 
 Span = tuple[int, int]
@@ -47,13 +48,17 @@ def find_span(text: str, chunk_text: str) -> Span:
     return start, start + len(chunk_text)
 
 
-def section_spans(text: str, source: str) -> dict[str, Span]:
-    """Where each structural section sits in the document, by title."""
-    return {
-        chunk.section: find_span(text, chunk.text)
-        for chunk in chunk_by_headings(text, source)
-        if chunk.section
-    }
+def section_spans(text: str) -> dict[str, Span]:
+    """Where each section sits in the document, by title: from its heading to the next."""
+    headings = list(HEADING.finditer(text))
+    spans = {}
+    for i, match in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        spans[match.group(2)] = (
+            match.start(),
+            match.start() + len(text[match.start() : end].rstrip()),
+        )
+    return spans
 
 
 def overlap(a: Span, b: Span) -> int:
@@ -62,17 +67,22 @@ def overlap(a: Span, b: Span) -> int:
 
 @dataclass(frozen=True)
 class Document:
-    """A processed document and its section spans, for scoring retrieved chunks."""
+    """An extracted document and its section spans, for scoring retrieved chunks."""
 
     text: str
     spans: dict[str, Span]
 
     @classmethod
+    def from_text(cls, text: str) -> "Document":
+        return cls(text, section_spans(text))
+
+    @classmethod
     def from_file(cls, path: Path) -> "Document":
-        text = path.read_text(encoding="utf-8")
-        return cls(text, section_spans(text, path.name))
+        return cls.from_text(extract_markdown(path))
 
     def sections_of(self, chunk: Chunk, min_overlap: int = 20) -> set[str]:
+        if chunk.section:
+            return {chunk.section}
         span = find_span(self.text, chunk.text)
         return {name for name, s in self.spans.items() if overlap(span, s) >= min_overlap}
 
