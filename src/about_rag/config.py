@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     system_prompt_path: Path = PROJECT_ROOT / "prompts" / "system_prompt.md"
     log_level: str = "INFO"
 
-    embedding_model: str = "nomic-ai/nomic-embed-text-v1.5"
+    embedding_model: str = "jinaai/jina-embeddings-v2-base-en"
     model_cache_dir: Path = PROJECT_ROOT / ".cache" / "models"
     top_k: int = 3
 

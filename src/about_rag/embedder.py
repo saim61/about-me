@@ -7,7 +7,7 @@ free hosting. Text longer than the model's token limit would be cut off silently
 Questions and chunks go through separate methods because some models embed them
 differently (asymmetric retrieval). Some models expect an instruction in front of each
 query (Arctic, mxbai) or of both queries and passages (nomic); fastembed doesn't add them,
-so QUERY_PREFIXES and PASSAGE_PREFIXES do.
+so QUERY_PREFIXES and PASSAGE_PREFIXES do. The default, jina-v2-base-en, needs none.
 """
 
 from functools import lru_cache

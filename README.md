@@ -30,7 +30,7 @@ setting was chosen by measuring it.
 Once, offline
   data/raw/*.pdf ──► pdfplumber (headings by font size) ──► sections of ≤ 60 words
                                                                │
-                                       nomic-embed-text-v1.5 (ONNX, 768 dims)
+                                    jina-embeddings-v2-base-en (ONNX, 768 dims)
                                                                │
                                                      vectors in memory or pgvector
 
@@ -55,28 +55,31 @@ Retrieval on the golden set (`uv run python eval/run_eval.py`):
 
 | Setup | Right chunk first | In top 3 | MRR |
 |---|---|---|---|
-| **Sections ≤ 60 words + nomic-v1.5 + query rewriting** (chosen) | 91% | 98% | 0.943 |
-| Sections ≤ 60 words + nomic-v1.5, raw question | 82% | 89% | 0.871 |
-| Whole sections (≤ 300 words) + nomic-v1.5 + rewriting | 87% | 93% | 0.900 |
-| Fixed 100-word windows + nomic-v1.5 + rewriting | 64% | 84% | 0.756 |
-| Sections + jina-v2-base (Germany) + rewriting | 84% | 96% | 0.903 |
-| Sections + snowflake-arctic-s (US) + rewriting | 67% | 91% | 0.790 |
-| Sections + bge-small (previous model) + rewriting | 87% | 100% | 0.926 |
+| **Sections ≤ 60 words + jina-v2-base + query rewriting** (chosen) | 84% | 98% | 0.904 |
+| Sections ≤ 60 words + jina-v2-base, raw question | 80% | 96% | 0.870 |
+| Whole sections (≤ 300 words) + jina-v2-base + rewriting | 84% | 96% | 0.903 |
+| Fixed 100-word windows + jina-v2-base + rewriting | 89% | 93% | 0.924 |
+| Sections ≤ 60 words + nomic-v1.5 (previous, US) + rewriting | 91% | 98% | 0.943 |
+| Sections ≤ 60 words + mxbai-large (Germany) + rewriting | 62% | 84% | 0.734 |
 
-Answers (`--answers`, 58 questions): 45/45 answered correctly, 11/11 refusals,
-2/2 small talk, every LLM answer judged grounded, and spot-checked by hand.
+Answers (`--answers`, 58 questions): 44/45 answered correctly, 11/11 refusals,
+2/2 small talk, every LLM answer judged grounded, and spot-checked by hand. The miss:
+"How did Saeem find the memory leaks?" (the chunk naming the tool ranks 4th, one past
+the top 3).
 
 What the numbers decided:
 
-- **Embedding model:** Nomic's `nomic-embed-text-v1.5` (US, Apache-2.0) was the best of
-  seven open-source models from the US and Europe, and beat the previous model.
-- **Chunk size depends on the model:** with nomic, sections split into parts of at most
-  60 words (each keeping its heading) beat whole sections; numbered lists stay whole
+- **Embedding model:** Jina AI's `jina-embeddings-v2-base-en` (Berlin, Apache-2.0), the
+  best of nine open-source European models. It matches the previous US model (nomic) in
+  the top 3, the chunks Gemini actually sees, while using a little less memory.
+- **Test the model and the chunk size together:** an earlier comparison tried jina on
+  whole sections only and it lost; on 60-word parts it ties. Numbered lists stay whole
   because their order is the information.
-- **Structural chunking** beat fixed-size windows on every metric.
+- **Structural chunking** wins in the top 3. Fixed windows put the right chunk first
+  more often with jina, but miss more often in the top 3.
 - **Query rewriting** fixed pronouns, typos, and name variants.
-- **Bigger is not automatically better:** larger models (mxbai-large, arctic-m) scored
-  lower on this data than smaller ones.
+- **Bigger is not automatically better:** mxbai-large scored lower on this data, and
+  jina-v3 ranked well but needs ~6.6 GiB of RAM and over a second per question.
 - Questions about order ("and before that?") and summaries needed **summary sections**
   (a career timeline, a projects overview), not a different model.
 
@@ -133,7 +136,7 @@ uv run python eval/run_eval.py --answers
 src/about_rag/
   extractor.py       PDF -> markdown-like text in memory (pdfplumber, headings by font size)
   chunker.py         text -> chunks (structural ≤ 60 words, or fixed-size for comparison)
-  embedder.py        text -> vectors (fastembed, nomic-embed-text-v1.5)
+  embedder.py        text -> vectors (fastembed, jina-embeddings-v2-base-en)
   similarity.py      cosine similarity and top-k, written by hand with NumPy
   store.py           in-memory vector store
   pgvector_store.py  Postgres store with content-hash sync (idempotent ingestion)
@@ -151,8 +154,8 @@ data/                knowledge base: raw/ (the PDFs) and the markdown Saeem's PD
 
 ## Tech stack
 
-Python 3.12, uv, FastAPI, pdfplumber, fastembed (ONNX Runtime) with Nomic's
-`nomic-embed-text-v1.5` (Apache-2.0), NumPy, PostgreSQL + pgvector, Google Gemini
+Python 3.12, uv, FastAPI, pdfplumber, fastembed (ONNX Runtime) with Jina AI's
+`jina-embeddings-v2-base-en` (Apache-2.0), NumPy, PostgreSQL + pgvector, Google Gemini
 (`gemini-3.5-flash-lite`), Docker, GitHub Actions, pytest, ruff.
 
 ## Privacy and boundaries

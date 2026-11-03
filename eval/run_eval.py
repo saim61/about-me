@@ -97,32 +97,25 @@ class Config:
     max_words: int | None = None
 
 
-NOMIC = "nomic-ai/nomic-embed-text-v1.5"
+JINA = "jinaai/jina-embeddings-v2-base-en"
 CONFIGS = [
-    Config("structural ≤60 words · nomic-v1.5 (US) · rewrite", "structural", NOMIC, True, 60),
-    Config("structural ≤60 words · nomic-v1.5 (US) · raw", "structural", NOMIC, False, 60),
-    Config("structural ≤300 words · nomic-v1.5 (US) · rewrite", "structural", NOMIC, True, 300),
-    Config("fixed 100/20 · nomic-v1.5 (US) · rewrite", "fixed", NOMIC, True),
+    Config("structural ≤60 words · jina-v2-base (DE) · rewrite", "structural", JINA, True, 60),
+    Config("structural ≤60 words · jina-v2-base (DE) · raw", "structural", JINA, False, 60),
+    Config("structural ≤300 words · jina-v2-base (DE) · rewrite", "structural", JINA, True, 300),
+    Config("fixed 100/20 · jina-v2-base (DE) · rewrite", "fixed", JINA, True),
     Config(
-        "structural ≤60 words · nomic-v1.5-Q (US) · rewrite",
+        "structural ≤60 words · nomic-v1.5 (previous, US) · rewrite",
         "structural",
-        "nomic-ai/nomic-embed-text-v1.5-Q",
+        "nomic-ai/nomic-embed-text-v1.5",
         True,
         60,
     ),
     Config(
-        "structural ≤300 words · jina-v2-base (DE) · rewrite",
+        "structural ≤60 words · mxbai-large (DE) · rewrite",
         "structural",
-        "jinaai/jina-embeddings-v2-base-en",
+        "mixedbread-ai/mxbai-embed-large-v1",
         True,
-        300,
-    ),
-    Config(
-        "structural ≤300 words · arctic-s (US) · rewrite",
-        "structural",
-        "snowflake/snowflake-arctic-embed-s",
-        True,
-        300,
+        60,
     ),
     Config(
         "structural ≤300 words · bge-small (previous, CN) · rewrite",
@@ -267,8 +260,8 @@ def main() -> None:
         settings = evaluator.settings
         lines += [
             "",
-            f"## Answers ({settings.llm_model}, structural, bge-small, rewrite, "
-            f"k={settings.top_k})",
+            f"## Answers ({settings.llm_model}, structural ≤60 words, "
+            f"{settings.embedding_model}, rewrite, k={settings.top_k})",
             "",
             "| Question | Expect | Via | Pass | Notes |",
             "|---|---|---|---|---|",

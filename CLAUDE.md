@@ -134,7 +134,7 @@ about-me/
 │   ├── config.py                # settings
 │   ├── extractor.py             # PDF -> markdown-like text in memory (pdfplumber, font sizes)
 │   ├── chunker.py               # text -> chunks (structural <= 60 words / fixed-size)
-│   ├── embedder.py              # text -> vectors (fastembed, nomic-embed-text-v1.5, 768 dims)
+│   ├── embedder.py              # text -> vectors (fastembed, jina-embeddings-v2-base-en, 768 dims)
 │   ├── similarity.py            # hand-written cosine similarity + top-k (NumPy)
 │   ├── store.py                 # VectorStore protocol + in-memory store (NumPy)
 │   ├── pgvector_store.py        # Postgres store: cosine search, content-hash sync
@@ -198,6 +198,7 @@ about-me/
 | 7 | Evaluation and tuning | ✅ Done (`eval/run_eval.py`, 49-question golden set, `eval/results.md`: structural + bge-small + rewrite + k=3 → hit@3 100%, MRR 0.940; answers 49/49) |
 | 8 | Frontend and deployment | 🟡 In progress (frontend with "How I found this", follow-ups, How it works page; Dockerfile + `docker compose up`; README; knowledge base expanded with Saeem's stories, golden set 58/58. Left: deploy to Hugging Face Spaces) |
 | 8b | Upgrade: PDF-only extraction, US/EU embedding model | ✅ Done (pdfplumber extractor, no `data/processed`; nomic-embed-text-v1.5 chosen from 7 US/EU models; structural ≤60 words, numbered lists kept whole → hit@1 91%, MRR 0.943; answers 58/58) |
+| 8c | European embedding model | ✅ Done (`jina-embeddings-v2-base-en` chosen from 9 European models on both golden sets; Saeem hit@3 98%, answers 57/58; friends hit@5 99%, answers 76/77) |
 | 9 | "Ask about friends": second URL, 10+ resumes, training only (not deployed) | ⏭️ Next |
 | 10 | Optional advanced topics | Planned |
 
@@ -276,6 +277,28 @@ such as hobbies. Only "Ask about Saeem" gets deployed. Design notes: per-person 
 on chunks (source file / person) with retrieval filtered to the person asked about; the
 content hash keeps re-ingestion cheap as resumes change; resumes come in varied layouts,
 so the extractor's font-size headings plus the chunker's no-heading fallback matter.
+
+### Upgrade 8c results (2026-11-03): European embedding model
+
+- Saeem's rule is now **European models only** (still no Chinese models: Qwen3-Embedding
+  was suggested and ruled out, it is Alibaba's). Goal: better results, measured on both
+  golden sets (Saeem's 58 questions at k=3, the private friends set at k=5).
+- Nine European models in fastembed were compared, retrieval first (cached rewrites, no
+  Gemini calls): mxbai-large, jina-v2-small/base-en/base-de, jina-v3, potion-retrieval /
+  multilingual (Minish Lab), all-MiniLM-L6-v2, paraphrase-multilingual-mpnet.
+- Winner: `jinaai/jina-embeddings-v2-base-en` (Jina AI, Berlin, Apache-2.0, 768 dims,
+  8192 tokens, no prefixes). Saeem hit@1 84%, hit@3 98%, MRR 0.904 (nomic 91% / 98% /
+  0.943); friends hit@5 99%, MRR 0.832 (nomic 97% / 0.851). Peak RAM in the eval 854 MiB
+  (nomic 927 MiB), ~26 ms per query.
+- Answers: Saeem 57/58 (miss: "How did Saeem find the memory leaks?", the `pprof` chunk
+  ranks 4th with k=3); friends 76/77 (miss: one friend's list of companies, the chunk was
+  retrieved but flash-lite left one company out), 0 leaks. Not tuned further: k=4 for Saeem would be a
+  separate experiment.
+- Lessons: in 8b jina-v2-base lost because it was tested on ≤300-word sections only; on
+  ≤60 it ties nomic, so test model and chunk size together. jina-v3 ranks well but needs
+  ~6.6 GiB RAM, ~1.3 s per query, and is CC BY-NC. potion (static embeddings) is ~0.4 ms
+  per query but far worse. With jina, fixed 100/20 windows have the best hit@1 (89%) but
+  the worst hit@3 (93%). Jina AI is now owned by Elastic.
 
 ### Upgrade 8b results (2026-10-29)
 
@@ -377,8 +400,8 @@ reports conflict on whether free accounts can still create Docker Spaces.
 
 - **LLM provider: Google Gemini** (free tier, generous usage for a portfolio demo).
 - **Dataset format: PDFs** in `data/raw/`, read directly with no intermediate files.
-- **Embedding model: `nomic-ai/nomic-embed-text-v1.5`** (US, open source; no Chinese
-  models, per Saeem), chosen by evaluation.
+- **Embedding model: `jinaai/jina-embeddings-v2-base-en`** (Germany, open source;
+  European models only, per Saeem), chosen by evaluation on both golden sets (8c).
 - **Extractor: pdfplumber** (MIT, light, no PyTorch); `about_saeem.md` stays as Saeem's
   authoring source for his PDF only.
 
