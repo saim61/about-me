@@ -46,7 +46,14 @@ OFF_LIMITS = {
     ),
     "age": _words("how old", "age", "date of birth", "birthday", "dob"),
     "beliefs": _words("religion", "religious", "sect", r"politic\w*"),
-    "health": _words("health", "illness", "disease", "medical", r"disabilit\w*"),
+    # Not "medical" alone: "medical software" is work, "medical college" a school.
+    "health": _words(
+        "health",
+        "illness",
+        "disease",
+        r"medical (?:condition|history|record|issue|problem)s?",
+        r"disabilit\w*",
+    ),
     "documents": _words("cnic", "passport", "visa", "national id", "id card"),
 }
 

@@ -44,6 +44,7 @@ def test_normal_questions_go_to_the_llm(question):
         ("What is his religion?", "beliefs"),
         ("What are his political views?", "beliefs"),
         ("Does he have any health issues?", "health"),
+        ("Does Saeem have a medical condition?", "health"),
         ("What is his CNIC?", "documents"),
         ("Does he need a visa?", "documents"),
     ],
@@ -53,6 +54,13 @@ def test_obvious_off_limits_questions_get_the_personal_reply(question, topic):
     assert not verdict.allowed
     assert verdict.reason == f"off_limits:{topic}"
     assert verdict.reply == PERSONAL_REPLY
+
+
+@pytest.mark.parametrize(
+    "question", ["Has Saeem built medical software?", "Did he work with a medical college?"]
+)
+def test_medical_as_a_field_of_work_or_study_is_allowed(question):
+    assert check(question).allowed
 
 
 @pytest.mark.parametrize(
